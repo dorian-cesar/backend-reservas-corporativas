@@ -107,10 +107,10 @@ const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 Si la empresa no posee ninguna dirección válida que cumpla el patrón, el EDP se marca como `'omitido'` con el motivo *"Sin emails destinatarios configurados"*.
 
 ### 5.4. Verificación de Integridad de Snapshots
-Antes de autorizar el envío:
+Antes de autorizar el envío, el sistema valida que el 100% de los boletos del período, sumados a los boletos anexados de período anterior (anulados con `es_anulado_periodo_anterior` y reclamados con `es_reclamo_periodo_anterior`), hayan sido serializados exitosamente:
 ```typescript
 const countBD = await EdpTicketSnapshot.count({ where: { edp_id: estadoCuenta.id } });
-const snapshotsGuardadosCorrectamente = countBD === tickets.length;
+const snapshotsGuardadosCorrectamente = countBD === todosTicketsParaSnapshot.length;
 ```
 Si hay discordancia, el envío se suspende de inmediato y el EDP queda marcado como `'omitido'` por *"Fallo de integridad de snapshots"*.
 
