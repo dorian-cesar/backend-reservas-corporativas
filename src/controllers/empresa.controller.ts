@@ -32,10 +32,20 @@ export const listarEmpresas = async (req: Request, res: Response) => {
     const owner = req.query.owner ? String(req.query.owner).trim() : null;
 
     const includeInactives = req.query.includeInactives === "true";
+    const estado = req.query.estado ? String(req.query.estado).toLowerCase().trim() : null;
 
     let whereCondition: any = {};
 
-    if (!includeInactives) {
+    if (estado === "inactivas") {
+      whereCondition.estado = false;
+    } else if (estado === "todas") {
+      // Sin filtro de estado: retorna activas e inactivas
+    } else if (estado === "activas") {
+      whereCondition.estado = true;
+    } else if (includeInactives) {
+      // Retrocompatibilidad con includeInactives=true (retorna todas)
+    } else {
+      // Por defecto solo activas
       whereCondition.estado = true;
     }
 
@@ -595,29 +605,46 @@ export const exportEmpresas = async (req: Request, res: Response) => {
 
 export const exportEmpresasExcel = async (req: Request, res: Response) => {
   try {
+    const estado = req.query.estado ? String(req.query.estado).toLowerCase().trim() : null;
+    let whereClause = "";
+    if (estado === "inactivas") {
+      whereClause = "WHERE estado = 0";
+    } else if (estado === "activas") {
+      whereClause = "WHERE estado = 1";
+    }
+
     const query = `
             SELECT 
                 id, 
                 nombre, 
+                estado,
+                rut,
+                giro,
+                direccion,
+                ciudad,
+                comuna,
+                cuenta_corriente,
                 recargo, 
                 porcentaje_devolucion, 
                 dia_facturacion, 
                 dia_vencimiento, 
                 monto_maximo, 
                 monto_acumulado, 
-                rut, 
-                cuenta_corriente,
                 fact_manual,
                 morosidad,
                 tipo_facturacion,
                 contacto_fact_nombre,
                 contacto_fact_email,
+                contacto_fact_email_cc,
                 contacto_fact_telefono,
                 ejecutivo_com_nombre,
                 ejecutivo_com_email,
                 ejecutivo_com_telefono,
-                ente_facturador
+                ente_facturador,
+                owner
             FROM empresas
+            ${whereClause}
+            ORDER BY id ASC
         `;
     const [rows] = (await sequelize.query(query)) as [any[], any];
 
@@ -629,40 +656,12 @@ export const exportEmpresasExcel = async (req: Request, res: Response) => {
       pageSetup: { fitToPage: true, orientation: "landscape" },
     });
 
-    const totalCols = 20;
-
-    // ─── Encabezado institucional ─────────────────────────────────
-    sheet.mergeCells(1, 1, 1, totalCols);
-    const titleCell = sheet.getCell(1, 1);
-    titleCell.value = "PULLMAN BUS — LISTADO DE EMPRESAS";
-    titleCell.font = { bold: true, size: 14, color: { argb: "FFFFFFFF" } };
-    titleCell.alignment = { horizontal: "center", vertical: "middle" };
-    titleCell.fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: { argb: "FF1A1A2E" },
-    };
-    sheet.getRow(1).height = 28;
-
-    sheet.mergeCells(2, 1, 2, totalCols);
-    const subtitleCell = sheet.getCell(2, 1);
-    subtitleCell.value = `Total Empresas: ${rows.length}  |  Exportado el: ${moment().tz("America/Santiago").format("DD/MM/YYYY HH:mm")}`;
-    subtitleCell.font = { size: 10, color: { argb: "FF444444" } };
-    subtitleCell.alignment = { horizontal: "center", vertical: "middle" };
-    subtitleCell.fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: { argb: "FFF8F9FA" },
-    };
-    sheet.getRow(2).height = 18;
-
-    sheet.addRow([]); // fila 3 vacía
-
     // ─── Encabezados de columna (fila 4) ──────────────────────────
     const COLUMNS = [
       { header: "ID", key: "id", width: 8, align: "center" },
       { header: "RUT", key: "rut", width: 15, align: "left" },
       { header: "Nombre", key: "nombre", width: 30, align: "left" },
+      { header: "Estado", key: "estado", width: 14, align: "center" },
       { header: "Giro", key: "giro", width: 25, align: "left" },
       { header: "Dirección", key: "direccion", width: 30, align: "left" },
       { header: "Ciudad", key: "ciudad", width: 18, align: "left" },
@@ -687,6 +686,36 @@ export const exportEmpresasExcel = async (req: Request, res: Response) => {
       { header: "Ente Facturador", key: "ente_facturador", width: 25, align: "left" },
       { header: "Owner", key: "owner", width: 15, align: "center" },
     ];
+
+    const totalCols = COLUMNS.length;
+
+    // ─── Encabezado institucional ─────────────────────────────────
+    sheet.mergeCells(1, 1, 1, totalCols);
+    const titleCell = sheet.getCell(1, 1);
+    titleCell.value = "PULLMAN BUS — LISTADO DE EMPRESAS";
+    titleCell.font = { bold: true, size: 14, color: { argb: "FFFFFFFF" } };
+    titleCell.alignment = { horizontal: "center", vertical: "middle" };
+    titleCell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF1A1A2E" },
+    };
+    sheet.getRow(1).height = 28;
+
+    const estadoTexto = estado === "inactivas" ? "Solo Inactivas" : estado === "activas" ? "Solo Activas" : "Todas";
+    sheet.mergeCells(2, 1, 2, totalCols);
+    const subtitleCell = sheet.getCell(2, 1);
+    subtitleCell.value = `Total Empresas: ${rows.length}  |  Filtro: ${estadoTexto}  |  Exportado el: ${moment().tz("America/Santiago").format("DD/MM/YYYY HH:mm")}`;
+    subtitleCell.font = { size: 10, color: { argb: "FF444444" } };
+    subtitleCell.alignment = { horizontal: "center", vertical: "middle" };
+    subtitleCell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFF8F9FA" },
+    };
+    sheet.getRow(2).height = 18;
+
+    sheet.addRow([]); // fila 3 vacía
 
     sheet.columns = COLUMNS.map((c) => ({ key: c.key, width: c.width }));
 
@@ -726,6 +755,7 @@ export const exportEmpresasExcel = async (req: Request, res: Response) => {
         id: empresa.id,
         rut: empresa.rut || "",
         nombre: empresa.nombre || "",
+        estado: empresa.estado ? "Activa" : "Inactiva",
         giro: empresa.giro || "",
         direccion: empresa.direccion || "",
         ciudad: empresa.ciudad || "",
@@ -762,7 +792,13 @@ export const exportEmpresasExcel = async (req: Request, res: Response) => {
       row.eachCell((cell, colIdx) => {
         const colDef = COLUMNS[colIdx - 1];
         cell.fill = rowFill;
-        cell.font = { size: 9 };
+        cell.font = {
+          size: 9,
+          bold: colDef?.key === "estado",
+          color: colDef?.key === "estado"
+            ? { argb: empresa.estado ? "FF16A34A" : "FFDC2626" } // Verde si Activa, Rojo si Inactiva
+            : undefined,
+        };
         cell.alignment = {
           vertical: "middle",
           horizontal: (colDef?.align || "left") as ExcelJS.Alignment["horizontal"]
